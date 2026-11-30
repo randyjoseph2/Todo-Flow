@@ -692,7 +692,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = TodoFlow
 
 /* Todo Flow card - 1.0 alpha. No template literals, no emoji, SVG icons only (HA mobile WebView). */
 var TF = TodoFlowEngine;
-var TF_VERSION = '1.0.0-alpha.9';
+var TF_VERSION = '1.0.0-alpha.10';
 var LEAN_LABEL = { any: 'Any store', costco: 'Costco', walmart: 'Walmart', ht: 'Harris Teeter', local: 'Other stores' };
 var LEAN_COLOR = { any: '#f1f5f9', costco: '#f87171', walmart: '#60a5fa', ht: '#22c55e', local: '#94a3b8' };
 var LEAN_STRIPE = { any: '', costco: 'box-shadow:inset 3px 0 0 #f87171;', walmart: 'box-shadow:inset 3px 0 0 #60a5fa;', ht: 'box-shadow:inset 3px 0 0 #22c55e;', local: 'box-shadow:inset 3px 0 0 rgba(255,255,255,0.22);' };
@@ -916,9 +916,11 @@ var CSS = [
   '.nta{width:100%;resize:vertical;min-height:64px;font-family:inherit;font-size:14px;line-height:1.4}',
   '.nt{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:rgba(255,255,255,0.42);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
   '.gl-list{margin-top:10px;display:flex;flex-direction:column;gap:2px}',
-  '.gl-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;font-size:14px}',
+  '.gl-row{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:10px;font-size:14px}',
   '.gl-row.hot{background:rgba(248,113,113,0.1);font-weight:600}',
   '.gl-t{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+  '.gl-d{font-size:11px;font-weight:600;flex-shrink:0}',
+  '.gl-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;opacity:.8}',
   '.gl-more{font-size:11px;color:rgba(255,255,255,0.35);padding:2px 8px}',
   '.dpv{display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:14px;border:1px solid rgba(56,189,248,0.5);background:rgba(56,189,248,0.14);color:#38bdf8;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0}',
   '.dpv.off{border-color:rgba(255,255,255,0.18);background:transparent;color:rgba(255,255,255,0.45)}',
@@ -1935,25 +1937,9 @@ class TodoFlowCard extends HTMLElement {
       }));
       b.appendChild(gb);
     }
-    var hot = [];
     this._lists.forEach(function (l) {
       if (l.grocery) return;
-      (self._items[l.id] || []).forEach(function (i) { if (i.status === 'needs_action' && TF.parse(i.summary).p1) hot.push({ l: l, it: i }); });
-    });
-    hot.sort(function (a, c) {
-      var ad = a.it.due || '9999', cd = c.it.due || '9999';
-      return ad < cd ? -1 : (ad > cd ? 1 : 0);
-    });
-    if (hot.length) {
-      any = true;
-      var pb = el('div', { class: 'gblk' });
-      pb.appendChild(self._groupHdr('Priority', '#f87171', hot.length, IC.flag, null));
-      hot.forEach(function (h) { pb.appendChild(self._taskRow(h.l, h.it, true)); });
-      b.appendChild(pb);
-    }
-    this._lists.forEach(function (l) {
-      if (l.grocery) return;
-      var items = self._sortTasks((self._items[l.id] || []).filter(function (i) { return i.status === 'needs_action' && !TF.parse(i.summary).p1; }));
+      var items = self._sortTasks((self._items[l.id] || []).filter(function (i) { return i.status === 'needs_action'; }));
       if (!items.length) return;
       any = true;
       var lb = el('div', { class: 'gblk' });
@@ -2733,19 +2719,22 @@ class TodoFlowCard extends HTMLElement {
         el('div', { class: 'thd' }, all.length ? all.length + (all.length === 1 ? ' task open' : ' tasks open') : 'All clear')
       ])
     ]));
-    var top = el('div', { class: 'gl-list' });
-    all.slice(0, 3).forEach(function (x) {
-      var hot = x.p.p1;
+    var top = el('div', { class: 'gl-list' }), LIM = 6;
+    all.slice(0, LIM).forEach(function (x) {
+      var hot = x.p.p1, d = x.it.due ? String(x.it.due).slice(0, 10) : '';
+      var dl = d ? (d < today ? 'Overdue' : (d === today ? 'Today' : self._fmtDay(d))) : '';
+      var dc = d && d < today ? '#f87171' : (d === today ? '#fbbf24' : 'rgba(255,255,255,0.4)');
       top.appendChild(el('div', { class: 'gl-row' + (hot ? ' hot' : '') }, [
         el('button', {
-          class: 'chk', style: 'width:24px;height:24px;min-width:24px;border-color:' + (hot ? '#f87171' : x.l.color) + '88',
+          class: 'chk', style: 'width:22px;height:22px;min-width:22px;border-color:' + (hot ? '#f87171' : x.l.color) + '88',
           onclick: function (e) { if (e && e.stopPropagation) e.stopPropagation(); self._toggle(x.l.id, x.it.uid); }
         }),
         el('span', { class: 'gl-t' }, x.p.text),
-        hot ? icon(IC.flag, 13, '#f87171') : null
+        dl ? el('span', { class: 'gl-d', style: 'color:' + dc }, dl) : null,
+        hot ? icon(IC.flag, 12, '#f87171') : el('span', { class: 'gl-dot', style: 'background:' + x.l.color }),
       ]));
     });
-    if (all.length > 3) top.appendChild(el('div', { class: 'gl-more' }, '+' + (all.length - 3) + ' more'));
+    if (all.length > LIM) top.appendChild(el('div', { class: 'gl-more' }, '+' + (all.length - LIM) + ' more'));
     if (all.length) t.appendChild(top);
   }
 

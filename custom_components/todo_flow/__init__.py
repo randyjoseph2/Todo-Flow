@@ -247,6 +247,42 @@ async def ws_reset(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+async def _async_register_resource(hass: HomeAssistant) -> bool:
+    """Register the card as a dashboard resource.
+
+    Dashboard resources are loaded before the dashboard draws its cards, so the
+    card is always defined in time. The older "extra JS" route can finish after
+    the dashboard has already drawn, which shows a red "Configuration error" on
+    slow screens. Returns False when resources are not editable (YAML mode) so
+    the caller can fall back.
+    """
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA
+    except ImportError:
+        return False
+    data = hass.data.get(LOVELACE_DATA)
+    resources = getattr(data, "resources", None)
+    if resources is None or not hasattr(resources, "async_create_item"):
+        return False
+    url = f"{CARD_URL}?v={VERSION}"
+    try:
+        if not getattr(resources, "loaded", True):
+            await resources.async_load()
+            resources.loaded = True
+        mine = [i for i in resources.async_items() if str(i.get("url", "")).split("?")[0] == CARD_URL]
+        if not mine:
+            await resources.async_create_item({"res_type": "module", "url": url})
+        else:
+            if mine[0].get("url") != url:
+                await resources.async_update_item(mine[0]["id"], {"res_type": "module", "url": url})
+            for extra in mine[1:]:
+                await resources.async_delete_item(extra["id"])
+    except Exception:  # noqa: BLE001 - never block setup over a resource entry
+        _LOGGER.warning("Todo Flow could not register its dashboard resource", exc_info=True)
+        return False
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = TodoFlowStore(hass)
     await store.async_load()
@@ -256,7 +292,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(www), cache_headers=True)]
     )
-    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
+    if not await _async_register_resource(hass):
+        frontend.add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
 
     for cmd in (
         ws_get_data,
